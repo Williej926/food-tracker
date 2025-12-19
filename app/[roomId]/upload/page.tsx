@@ -3,10 +3,13 @@
 import { use, useState, useEffect } from 'react';
 import ImageUploader from '@/components/ImageUploader';
 import Image from 'next/image';
+import toast from 'react-hot-toast';
 
 interface RecentImage {
+  id: string;
   url: string;
   uploadedAt: string;
+  reaction: 'like' | 'dislike' | null;
 }
 
 export default function UploadPage({
@@ -17,6 +20,7 @@ export default function UploadPage({
   const { roomId } = use(params);
   const [recentImages, setRecentImages] = useState<RecentImage[]>([]);
   const [copied, setCopied] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
 
   const viewUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/${roomId}`;
 
@@ -26,7 +30,7 @@ export default function UploadPage({
       if (!response.ok) return;
 
       const data = await response.json();
-      setRecentImages((data.images || []).slice(0, 6));
+      setRecentImages((data.images || []));
     } catch (error) {
       console.error('Error fetching recent images:', error);
     }
@@ -47,6 +51,29 @@ export default function UploadPage({
       setTimeout(() => setCopied(false), 2000);
     } catch (error) {
       console.error('Failed to copy:', error);
+    }
+  };
+
+  const handleDelete = async (imageId: string) => {
+    if (!confirm('Are you sure you want to delete this photo?')) return;
+
+    setDeleting(imageId);
+    try {
+      const response = await fetch(`/api/${roomId}/delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageId }),
+      });
+
+      if (!response.ok) throw new Error('Failed to delete');
+
+      toast.success('Photo deleted');
+      setRecentImages(prev => prev.filter(img => img.id !== imageId));
+    } catch (error) {
+      console.error('Delete error:', error);
+      toast.error('Failed to delete photo');
+    } finally {
+      setDeleting(null);
     }
   };
 
@@ -84,20 +111,43 @@ export default function UploadPage({
         {/* Recent uploads */}
         {recentImages.length > 0 && (
           <div className="mt-12">
-            <h2 className="text-xl font-semibold mb-4">Recent Uploads</h2>
-            <div className="grid grid-cols-3 gap-3">
-              {recentImages.map((img, index) => (
+            <h2 className="text-xl font-semibold mb-4">Your Photos ({recentImages.length})</h2>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+              {recentImages.map((img) => (
                 <div
-                  key={index}
-                  className="relative aspect-square bg-gray-700 rounded-lg overflow-hidden"
+                  key={img.id}
+                  className="relative aspect-square bg-gray-700 rounded-lg overflow-hidden group"
                 >
                   <Image
                     src={img.url}
-                    alt="Recent upload"
+                    alt="Uploaded photo"
                     fill
                     className="object-cover"
                     unoptimized
                   />
+
+                  {/* Reaction indicator */}
+                  {img.reaction && (
+                    <div className="absolute top-2 right-2 text-3xl bg-black/70 rounded-full w-12 h-12 flex items-center justify-center">
+                      {img.reaction === 'like' ? '❤️' : '❌'}
+                    </div>
+                  )}
+
+                  {/* Delete button */}
+                  <button
+                    onClick={() => handleDelete(img.id)}
+                    disabled={deleting === img.id}
+                    className="absolute bottom-2 right-2 bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded-lg text-sm font-medium opacity-0 group-hover:opacity-100 transition-opacity disabled:opacity-50"
+                  >
+                    {deleting === img.id ? 'Deleting...' : 'Delete'}
+                  </button>
+
+                  {/* No reaction overlay */}
+                  {!img.reaction && (
+                    <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                      <p className="text-white text-sm">Not rated yet</p>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
